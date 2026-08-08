@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, View, TextInput, Button, FlatList } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useOfflineSync, useIsConnected, useSyncQueue } from 'react-native-offline-sync';
+import { useOfflineSync, useIsConnected, useSyncQueue } from '@krishnavm/react-native-offline-sync';
 
 // Mock Sync Function that simulates an API call
 const mockApiSync = async (mutations) => {

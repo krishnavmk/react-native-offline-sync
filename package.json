@@ -1,5 +1,5 @@
 {
-  "name": "react-native-offline-sync",
+  "name": "@krishnavm/react-native-offline-sync",
   "version": "1.0.0",
   "description": "An offline-first data synchronization library for React Native & Expo.",
   "main": "lib/index.js",

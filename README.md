@@ -1,8 +1,8 @@
-# react-native-offline-sync 📡
+# @krishnavm/react-native-offline-sync 📡
 
 > An **offline-first data synchronization library** for React Native & Expo. Automatically caches your data mutations when the device goes offline using `react-native-mmkv` and syncs them back to your server via a custom generic callback when the network is restored.
 
-[![npm version](https://img.shields.io/npm/v/react-native-offline-sync.svg)](https://www.npmjs.com/package/react-native-offline-sync)
+[![npm version](https://img.shields.io/npm/v/@krishnavm/react-native-offline-sync.svg)](https://www.npmjs.com/package/@krishnavm/react-native-offline-sync)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 ---
@@ -22,10 +22,10 @@
 
 ```bash
 # npm
-npm install react-native-offline-sync react-native-mmkv @react-native-community/netinfo @tanstack/react-query
+npm install @krishnavm/react-native-offline-sync react-native-mmkv @react-native-community/netinfo @tanstack/react-query
 
 # yarn
-yarn add react-native-offline-sync react-native-mmkv @react-native-community/netinfo @tanstack/react-query
+yarn add @krishnavm/react-native-offline-sync react-native-mmkv @react-native-community/netinfo @tanstack/react-query
 
 # iOS pod install
 cd ios && pod install
@@ -44,7 +44,7 @@ Pass your custom sync function (e.g., an API call) to the `useOfflineSync` hook.
 ```tsx
 import React from 'react';
 import { View, Text, Button } from 'react-native';
-import { useOfflineSync, useIsConnected, useSyncQueue } from 'react-native-offline-sync';
+import { useOfflineSync, useIsConnected, useSyncQueue } from '@krishnavm/react-native-offline-sync';
 
 // Your custom API call that hits your Node.js backend, Supabase, etc.
 const myApiSync = async (mutations) => {

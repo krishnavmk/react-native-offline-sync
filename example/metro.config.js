@@ -38,7 +38,7 @@ config.resolver.blockList = [
 // need these redirects to find their imports.
 const exampleModules = path.resolve(projectRoot, 'node_modules');
 config.resolver.extraNodeModules = {
-  'react-native-offline-sync': workspaceRoot,
+  '@krishnavm/react-native-offline-sync': workspaceRoot,
   // Library dependencies — redirect to example's copies
   'react': path.resolve(exampleModules, 'react'),
   'react-native': path.resolve(exampleModules, 'react-native'),
