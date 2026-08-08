@@ -107,7 +107,7 @@ class SyncManager {
         this.notifyListeners();
       }
     } catch (e) {
-      console.error('Failed to load sync queue', e);
+      console.log('Failed to load sync queue', e);
     }
   }
 
@@ -116,22 +116,22 @@ class SyncManager {
     try {
       await this.storage.setItem(this.storageKey, JSON.stringify(this.queue));
     } catch (e) {
-      console.error('Failed to save sync queue', e);
+      console.log('Failed to save sync queue', e);
     }
   }
 
   private async processQueue() {
     if (this.isSyncing || !this.isOnline || this.queue.length === 0) return;
-    
+
     this.isSyncing = true;
-    
+
     try {
       // Process items one by one (or batch them if preferred, but we'll do batch here based on syncFn API)
       // The original API expected an array of mutations: [{ type, payload }]
       const mutationsToSync = this.queue.map(item => ({ type: item.type, payload: item.payload }));
-      
+
       const success = await this.syncFnRef(mutationsToSync);
-      
+
       if (success) {
         // Clear queue on success
         this.queue = [];
@@ -139,7 +139,7 @@ class SyncManager {
         this.notifyListeners();
       }
     } catch (e) {
-      console.error('Sync failed', e);
+      console.log('Sync failed', e);
     } finally {
       this.isSyncing = false;
     }

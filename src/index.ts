@@ -1,41 +1,21 @@
-import { useEffect, useState } from 'react';
-import { useNetInfo } from '@react-native-community/netinfo';
-import { syncManager, SyncFn, SyncOptions } from './SyncManager';
+// Core
+export * from './core/types';
+export { ConflictResolver, ConflictStrategy, ConflictResult } from './core/ConflictResolver';
+export { EntitySyncService } from './core/EntitySyncService';
+export { SyncEngine, SyncEngineOptions } from './core/SyncEngine';
+export { SyncManager, syncManager, SyncPriority, SyncTask } from './core/SyncManager';
+export { NetworkObserver, NetworkObserverOptions } from './core/NetworkObserver';
+export { SyncLifecycle, SyncLifecycleOptions } from './core/SyncLifecycle';
+export { SyncMediator, SyncMediatorConfig } from './core/SyncMediator';
+export { syncRegistry } from './core/SyncInvalidationRegistry';
+export { syncObservability, SyncObserver } from './core/SyncObservability';
 
-export function useIsConnected() {
-  const netInfo = useNetInfo();
-  // If netInfo is null on first render, we default to false or true. Usually false until we know.
-  return !!netInfo.isConnected && !!netInfo.isInternetReachable;
-}
+// React
+export { SyncProvider, SyncContext, useSyncEngine, SyncProviderProps } from './SyncProvider';
+export { useIsConnected } from './hooks/useIsConnected';
+export { useSyncStatus } from './hooks/useSyncStatus';
+export { useSyncQueue } from './hooks/useSyncQueue';
+export { useSyncConflicts, SyncConflict } from './hooks/useSyncConflicts';
 
-export function useSyncQueue() {
-  const [queueLength, setQueueLength] = useState(syncManager.getQueue().length);
-  const [pendingIds, setPendingIds] = useState<string[]>([]);
-
-  useEffect(() => {
-    // Monitor queue size
-    const unsubscribe = syncManager.subscribe(() => {
-      const q = syncManager.getQueue();
-      setQueueLength(q.length);
-      setPendingIds(q.map(i => i.payload?.id).filter(Boolean));
-    });
-    return unsubscribe;
-  }, []);
-
-  return { queueLength, pendingIds };
-}
-
-export function useOfflineSync(syncFn: SyncFn, options: SyncOptions) {
-  useEffect(() => {
-    syncManager.init(syncFn, options);
-  }, [syncFn, options]);
-
-  const addMutation = (type: string, payload: any) => {
-    syncManager.addMutation(type, payload);
-  };
-
-  return { addMutation };
-}
-
-export { syncManager };
-export type { SyncFn, SyncOptions, StorageAdapter } from './SyncManager';
+// Compat (v1)
+export { useOfflineSync, LegacySyncFn, LegacySyncOptions } from './compat/useOfflineSync';

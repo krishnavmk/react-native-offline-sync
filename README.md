@@ -1,118 +1,130 @@
 # @krishnavm/react-native-offline-sync 📡
 
-> An **offline-first data synchronization library** for React Native & Expo. Automatically caches your data mutations when the device goes offline using `react-native-mmkv` and syncs them back to your server via a custom generic callback when the network is restored.
+> An **offline-first data synchronization library** for React Native & Expo. Automatically caches your data mutations when the device goes offline using any storage adapter and syncs them back to your server with field-level conflict resolution when the network is restored.
 
 [![npm version](https://img.shields.io/npm/v/@krishnavm/react-native-offline-sync.svg)](https://www.npmjs.com/package/@krishnavm/react-native-offline-sync)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 ---
 
-## ⚡ Core Features
+## ⚡ Core Features (v2)
 
-| Feature | iOS | Android | Web |
-|---|---|---|---|
-| 🔄 **Backend Agnostic** | ✅ Yes | ✅ Yes | ✅ Yes |
-| 🚀 **Storage Agnostic** | ✅ BYO Storage (e.g. MMKV) | ✅ BYO Storage (e.g. MMKV) | ✅ BYO Storage (e.g. MMKV) |
-| 📡 **Automatic Network Detection** | ✅ `@react-native-community/netinfo` | ✅ `@react-native-community/netinfo` | ✅ `@react-native-community/netinfo` |
-| ✨ **Optimistic UI Ready** | ✅ Seamless React Hooks | ✅ Seamless React Hooks | ✅ Seamless React Hooks |
+| Feature | Details |
+|---|---|
+| 🔄 **Backend Agnostic** | Provide your own `pushToRemote` and `pullFromRemote` callbacks. Use with REST, Supabase, Firebase, GraphQL, etc. |
+| 🚀 **Storage Agnostic** | Bring your own local storage (e.g. SQLite, MMKV, WatermelonDB). |
+| 🔀 **Conflict Resolution** | Field-level merge or Last-Write-Wins out of the box. |
+| 📡 **Network Lifecycle** | Uses `@react-native-community/netinfo` with reachability probing and AppState foreground/background awareness. |
+| 🚄 **Priority Queue** | Debounced auto-sync, critical manual sync, and exponential backoff for failed retries. |
 
 ---
 
 ## 📦 Installation
 
 ```bash
-# 1. Install the core library and NetInfo (required for network detection)
 npm install @krishnavm/react-native-offline-sync @react-native-community/netinfo
-
-# 2. Install your preferred storage adapter (e.g., MMKV)
-npm install react-native-mmkv
-
-# For iOS, don't forget to pod install
-cd ios && pod install
 ```
 
-*(Note: Since this library relies on the `@react-native-community/netinfo` native module, and potentially others depending on your storage adapter, Expo users will need to create a development build via `npx expo run:ios` or `npx expo run:android`).*
+*(Note: Since this library relies on the `@react-native-community/netinfo` native module, Expo users will need to create a development build).*
 
 ---
 
-## 🚀 Quick Start
+## 🚀 Quick Start (v2)
 
-### 1. Initialize the Sync Engine
+### 1. Define your Entity Sync Config
 
-Pass your custom sync function (e.g., an API call) to the `useOfflineSync` hook.
+The engine is built around typed entities. Define how to read/write locally, and how to push/pull remotely.
 
 ```tsx
-import React from 'react';
-import { View, Text, Button } from 'react-native';
-import { useOfflineSync, useIsConnected, useSyncQueue } from '@krishnavm/react-native-offline-sync';
-import { createMMKV } from 'react-native-mmkv';
+import { EntitySyncConfig, SyncableRecord } from '@krishnavm/react-native-offline-sync';
 
-const storage = createMMKV({ id: 'app.todos' });
+interface Todo extends SyncableRecord {
+  title: string;
+  completed: boolean;
+}
 
-// Your custom API call that hits your Node.js backend, Supabase, etc.
-const myApiSync = async (mutations) => {
-  for (const mutation of mutations) {
-    switch (mutation.type) {
-      case 'CREATE_ITEM':
-        await fetch('/api/items', { method: 'POST', body: JSON.stringify(mutation.payload) });
-        break;
-      case 'UPDATE_ITEM':
-        await fetch(`/api/items/${mutation.payload.id}`, { method: 'PUT', body: JSON.stringify(mutation.payload) });
-        break;
-      case 'DELETE_ITEM':
-        await fetch(`/api/items/${mutation.payload.id}`, { method: 'DELETE' });
-        break;
+const todoConfig: EntitySyncConfig<Todo> = {
+  entityName: 'todos',
+  
+  // Local Database Operations (e.g. SQLite, MMKV)
+  getPendingRecords: async () => localDb.getPendingTodos(),
+  getLocalRecord: async (id) => localDb.getTodo(id),
+  insertLocalRecord: async (data) => localDb.insertTodo(data),
+  updateLocalRecord: async (id, data) => localDb.updateTodo(id, data),
+  
+  // Remote API Operations (e.g. REST, Supabase, Firebase)
+  pushToRemote: async (records) => {
+    const success = [];
+    const failed = [];
+    for (const record of records) {
+      try {
+        await api.post('/todos', record);
+        success.push(record.id);
+      } catch {
+        failed.push(record.id);
+      }
     }
+    return { success, failed };
+  },
+  
+  pullFromRemote: async (since, userId) => {
+    return await api.get(`/todos?updatedAfter=${since.toISOString()}`);
   }
-  return true; // Return true to clear the queue once processed
 };
+```
+
+### 2. Initialize the Sync Engine & Provider
+
+```tsx
+import { SyncEngine, SyncProvider } from '@krishnavm/react-native-offline-sync';
+
+const syncEngine = new SyncEngine([todoConfig]);
 
 export default function App() {
-  const { addMutation } = useOfflineSync(myApiSync, {
-    storage: {
-      getItem: (key) => storage.getString(key) || null,
-      setItem: (key, value) => storage.set(key, value)
-    }
-  });
-  const isConnected = useIsConnected(); // true or false
-  const { queueLength } = useSyncQueue(); // Number of items waiting to sync
-  
-  const handleSaveData = (item) => {
-    // 1. Update your UI optimistically here...
-    
-    // 2. Add to the offline queue (will sync instantly if online!)
-    addMutation('CREATE_ITEM', item);
-  };
+  return (
+    <SyncProvider engine={syncEngine} userId="user-123">
+      <YourApp />
+    </SyncProvider>
+  );
+}
+```
+
+### 3. Use the React Hooks
+
+```tsx
+import { useSyncEngine, useSyncStatus, useIsConnected } from '@krishnavm/react-native-offline-sync';
+import { View, Text, Button } from 'react-native';
+
+export function SyncStatusWidget() {
+  const isConnected = useIsConnected();
+  const { isSyncing } = useSyncStatus();
+  const { triggerSync } = useSyncEngine();
 
   return (
     <View>
-      <Text>{isConnected ? 'Online' : 'Offline'}</Text>
-      <Text>Queue length: {queueLength}</Text>
-      <Button title="Save" onPress={() => handleSaveData({ name: 'Krishna' })} />
+      <Text>Network: {isConnected ? 'Online' : 'Offline'}</Text>
+      <Text>Status: {isSyncing ? 'Syncing...' : 'Idle'}</Text>
+      <Button title="Force Sync" onPress={() => triggerSync('manual')} />
     </View>
   );
 }
 ```
 
-
 ---
 
-## 🧠 How it works
+## 🤝 Migrating from v1
 
-1. **Online**: If the user has internet, `addMutation` instantly triggers your `syncFn` and clears the queue on success.
-2. **Offline**: If the user loses internet, `addMutation` saves the payload into your configured storage adapter (e.g., `react-native-mmkv`'s blazing fast synchronous storage). 
-3. **Reconnection**: The moment the device reconnects to Wi-Fi/Cellular, the Network Observer detects it, grabs the queued mutations, and automatically fires your `syncFn` to process the backlog!
+If you are migrating from v1, you can still use the legacy `useOfflineSync` hook, which wraps the new engine under the hood:
 
----
+```tsx
+import { useOfflineSync } from '@krishnavm/react-native-offline-sync';
 
-## 🤝 Contributing
+const { addMutation } = useOfflineSync(async (mutations) => {
+  // your old sync logic
+}, { storage: myStorageAdapter });
+```
 
-We welcome contributions! To get started:
-1. Clone the repository.
-2. Run `npm install` in the root to install dependencies.
-3. Check out the [example app README](./example/README.md) for instructions on running the demo!
-
-See the [CONTRIBUTING.md](CONTRIBUTING.md) for more details.
+However, we strongly recommend migrating to the v2 `EntitySyncConfig` pattern for full conflict resolution and retry support!
 
 ---
 
