@@ -1,19 +1,34 @@
 import React, { useState, useEffect } from 'react';
-import { StyleSheet, Text, View, TextInput, Button, FlatList, TouchableOpacity, Alert } from 'react-native';
+import { StyleSheet, Text, View, TextInput, TouchableOpacity, FlatList, Alert, KeyboardAvoidingView, Platform, Keyboard } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useOfflineSync, useIsConnected, useSyncQueue, queryClient } from '@krishnavm/react-native-offline-sync';
+import { useOfflineSync, useIsConnected, useSyncQueue } from '@krishnavm/react-native-offline-sync';
 import { createMMKV } from 'react-native-mmkv';
+import { StatusBar } from 'expo-status-bar';
 
 const storage = createMMKV({ id: 'app.todos' });
 
+const storageAdapter = {
+  getItem: (key) => storage.getString(key) || null,
+  setItem: (key, value) => storage.set(key, value)
+};
+
 // Mock Sync Function that simulates an API call
 const mockApiSync = async (mutations) => {
-  console.log('Syncing mutations to the cloud:', mutations);
+  for (const mutation of mutations) {
+    switch (mutation.type) {
+      case 'CREATE_TODO':
+        console.log('☁️ API Call: Creating Todo ->', mutation.payload);
+        break;
+      case 'DELETE_TODO':
+        console.log('☁️ API Call: Deleting Todo ->', mutation.payload.id);
+        break;
+    }
+  }
 
   // Simulate network delay
   await new Promise(resolve => setTimeout(resolve, 1500));
 
-  console.log('Sync successful!');
+  console.log('✅ Sync successful!');
   return true; // Return true to clear the queue
 };
 
@@ -28,31 +43,10 @@ export default function App() {
     storage.set('app.todos', JSON.stringify(todos));
   }, [todos]);
 
-  // Track which IDs are currently in the sync queue
-  const [pendingIds, setPendingIds] = useState([]);
-
-  useEffect(() => {
-    const unsubscribe = queryClient.getMutationCache().subscribe(() => {
-      const mutations = queryClient.getMutationCache().getAll();
-      const pending = mutations.filter(m => m.state.status === 'pending' || m.state.isPaused);
-
-      const ids = [];
-      pending.forEach(m => {
-        const payload = m.state.variables?.payload;
-        if (payload?.id) ids.push(payload.id);
-      });
-
-      setPendingIds(prev => {
-        const prevStr = prev.slice().sort().join(',');
-        const newStr = ids.slice().sort().join(',');
-        return prevStr === newStr ? prev : ids;
-      });
-    });
-    return unsubscribe;
-  }, []);
+  const { pendingIds } = useSyncQueue();
 
   const isConnected = useIsConnected();
-  const { addMutation } = useOfflineSync(mockApiSync);
+  const { addMutation } = useOfflineSync(mockApiSync, { storage: storageAdapter });
 
   const handleAddTodo = () => {
     if (!todoText) return;
@@ -66,6 +60,7 @@ export default function App() {
     addMutation('CREATE_TODO', newTodo);
 
     setTodoText('');
+    Keyboard.dismiss();
   };
 
   const handleDeleteTodo = (id) => {
@@ -88,6 +83,7 @@ export default function App() {
 
   return (
     <SafeAreaView style={styles.container}>
+      <StatusBar style="auto" />
       {/* Network Status Banner */}
       <View style={[styles.banner, { backgroundColor: isConnected ? '#4CAF50' : '#F44336' }]}>
         <Text style={styles.bannerText}>
@@ -95,18 +91,26 @@ export default function App() {
         </Text>
       </View>
 
-      <View style={styles.content}>
-        <Text style={styles.title}>React Native Offline Sync</Text>
-        <Text style={styles.subtitle}>Pending Sync Queue: {todos.filter(todo => pendingIds.includes(todo.id)).length} items</Text>
+      <KeyboardAvoidingView
+        style={styles.content}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <View style={styles.header}>
+          <Text style={styles.title}>React Native Offline Sync</Text>
+          <Text style={styles.subtitle}>Pending Sync Queue: {todos.filter(todo => pendingIds.includes(todo.id)).length} items</Text>
+        </View>
 
         <View style={styles.inputContainer}>
           <TextInput
             style={styles.input}
             placeholder="What needs to be done?"
+            placeholderTextColor="#999"
             value={todoText}
             onChangeText={setTodoText}
           />
-          <Button title="Add" onPress={handleAddTodo} />
+          <TouchableOpacity style={styles.addButton} onPress={handleAddTodo}>
+            <Text style={styles.addButtonText}>Add</Text>
+          </TouchableOpacity>
         </View>
 
         <FlatList
@@ -127,7 +131,7 @@ export default function App() {
             );
           }}
         />
-      </View>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -135,67 +139,108 @@ export default function App() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#fff',
+    backgroundColor: 'transparent',
   },
   banner: {
-    padding: 10,
+    padding: 12,
     alignItems: 'center',
     justifyContent: 'center',
+    marginHorizontal: 10,
+    borderRadius: 12,
   },
   bannerText: {
     color: '#fff',
     fontWeight: 'bold',
+    fontSize: 14,
   },
   content: {
     flex: 1,
     padding: 20,
   },
+  header: {
+    marginBottom: 20,
+  },
   title: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    marginBottom: 5,
+    fontSize: 28,
+    fontWeight: '800',
+    color: '#1a1a1a',
+    marginBottom: 6,
   },
   subtitle: {
-    fontSize: 16,
+    fontSize: 15,
     color: '#666',
-    marginBottom: 20,
+    fontWeight: '500',
   },
   inputContainer: {
     flexDirection: 'row',
-    marginBottom: 20,
+    marginBottom: 24,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 5,
+    elevation: 2,
   },
   input: {
     flex: 1,
-    borderColor: '#ccc',
+    backgroundColor: '#fff',
+    borderColor: '#e2e8f0',
     borderWidth: 1,
-    marginRight: 10,
-    paddingHorizontal: 10,
-    borderRadius: 5,
+    borderTopLeftRadius: 12,
+    borderBottomLeftRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    fontSize: 16,
+    color: '#333',
+  },
+  addButton: {
+    backgroundColor: '#007AFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    borderTopRightRadius: 12,
+    borderBottomRightRadius: 12,
+  },
+  addButtonText: {
+    color: '#fff',
+    fontWeight: '700',
+    fontSize: 16,
   },
   todoItem: {
-    padding: 15,
-    borderBottomWidth: 1,
-    borderColor: '#eee',
+    padding: 16,
+    marginBottom: 12,
+    borderRadius: 12,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    elevation: 2,
   },
   pendingItem: {
-    backgroundColor: '#fff3e0', // Light orange for pending
+    backgroundColor: '#fffcf5', // Very light orange
+    borderLeftWidth: 4,
+    borderLeftColor: '#f5a623',
   },
   syncedItem: {
-    backgroundColor: '#e8f5e9', // Light green for synced
+    backgroundColor: '#ffffff', // Clean white
+    borderLeftWidth: 4,
+    borderLeftColor: '#4CAF50',
   },
   statusIndicator: {
-    marginRight: 10,
+    marginRight: 12,
     justifyContent: 'center',
   },
   todoText: {
     fontSize: 16,
     flex: 1,
+    color: '#333',
+    fontWeight: '500',
     marginRight: 10,
   },
   deleteButtonText: {
     fontSize: 18,
+    opacity: 0.7,
   },
 });

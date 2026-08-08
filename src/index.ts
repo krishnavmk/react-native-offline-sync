@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNetInfo } from '@react-native-community/netinfo';
-import { useMutation } from '@tanstack/react-query';
-import { syncManager, SyncFn, SyncOptions, queryClient } from './SyncManager';
+import { syncManager, SyncFn, SyncOptions } from './SyncManager';
 
 export function useIsConnected() {
   const netInfo = useNetInfo();
@@ -10,36 +9,33 @@ export function useIsConnected() {
 }
 
 export function useSyncQueue() {
-  const [queueLength, setQueueLength] = useState(0);
+  const [queueLength, setQueueLength] = useState(syncManager.getQueue().length);
+  const [pendingIds, setPendingIds] = useState<string[]>([]);
 
   useEffect(() => {
-    // Monitor mutation cache size
-    const unsubscribe = queryClient.getMutationCache().subscribe(() => {
-      const mutations = queryClient.getMutationCache().getAll();
-      const pendingMutations = mutations.filter(m => m.state.status === 'pending' || m.state.isPaused);
-      setQueueLength(pendingMutations.length);
+    // Monitor queue size
+    const unsubscribe = syncManager.subscribe(() => {
+      const q = syncManager.getQueue();
+      setQueueLength(q.length);
+      setPendingIds(q.map(i => i.payload?.id).filter(Boolean));
     });
     return unsubscribe;
   }, []);
 
-  return queueLength;
+  return { queueLength, pendingIds };
 }
 
-export function useOfflineSync(syncFn: SyncFn, options?: SyncOptions) {
+export function useOfflineSync(syncFn: SyncFn, options: SyncOptions) {
   useEffect(() => {
     syncManager.init(syncFn, options);
   }, [syncFn, options]);
 
-  const { mutate } = useMutation<boolean, Error, { type: string, payload: any }>({
-    mutationKey: ['offline-sync'],
-  }, queryClient);
-
   const addMutation = (type: string, payload: any) => {
-    mutate({ type, payload });
+    syncManager.addMutation(type, payload);
   };
 
   return { addMutation };
 }
 
-export { syncManager, queryClient };
-export type { SyncFn, SyncOptions } from './SyncManager';
+export { syncManager };
+export type { SyncFn, SyncOptions, StorageAdapter } from './SyncManager';
