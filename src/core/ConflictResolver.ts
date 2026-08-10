@@ -1,4 +1,5 @@
 import { SyncableRecord } from './types';
+import { getLogger } from './Logger';
 
 export type ConflictStrategy = 'last-write-wins' | 'field-level' | 'manual';
 
@@ -12,8 +13,12 @@ export interface ConflictResult<T> {
 export class ConflictResolver {
   /**
    * Resolves a conflict between a local record and a remote record.
-   * If last-write-wins is used, it simply compares the `updatedAt` timestamps.
-   * If field-level is used, it attempts to merge field by field.
+   *
+   * - `'last-write-wins'`: Compares `updatedAt` timestamps; the newer record wins entirely.
+   * - `'field-level'`: If both records carry `fieldTimestamps`, each field is resolved
+   *   independently by comparing its per-field timestamp. When `fieldTimestamps` is
+   *   absent on either side, this degrades to record-level LWW (with a warning).
+   * - `'manual'`: Returns the local record as-is with all fields marked unresolved.
    */
   static resolve<T extends SyncableRecord>(
     local: T,
@@ -36,35 +41,74 @@ export class ConflictResolver {
     }
 
     // Field-level merge
+    const logger = getLogger();
+    const hasFieldTimestamps = local.fieldTimestamps && remote.fieldTimestamps;
+
+    if (!hasFieldTimestamps) {
+      // Degrade to record-level LWW when per-field timestamps are unavailable
+      logger.warn(
+        `[ConflictResolver] field-level strategy requested for record "${local.id}" but ` +
+        `fieldTimestamps missing on one or both sides — falling back to record-level LWW. ` +
+        `Populate fieldTimestamps on your SyncableRecords for true per-field merge.`
+      );
+
+      if (localTime >= remoteTime) {
+        return { merged: local, localWins: Object.keys(local), remoteWins: [], unresolved: [] };
+      } else {
+        return { merged: remote, localWins: [], remoteWins: Object.keys(remote), unresolved: [] };
+      }
+    }
+
+    // True per-field merge using fieldTimestamps
     const merged: any = { ...remote, ...local };
     const localWins: string[] = [];
     const remoteWins: string[] = [];
     const unresolved: string[] = [];
+    const mergedFieldTimestamps: Record<string, string> = {};
 
-    // Since we don't track per-field timestamps in this simple version, 
-    // we use the record's updatedAt to decide which side "wins" the field if they differ.
-    // In a real CRDT or per-field tracker, we'd check timestamps per field.
-    // For now, if the values differ, the newer record's field wins.
+    // Sync metadata fields that should not be field-level compared
+    const metaFields = new Set([
+      'id', 'sync_status', 'retry_count', 'last_error',
+      'fieldTimestamps', 'next_retry_at', 'idempotency_key',
+    ]);
+
     const keys = new Set([...Object.keys(local), ...Object.keys(remote)]);
 
     keys.forEach((key) => {
+      if (metaFields.has(key)) return;
+
       const localVal = (local as any)[key];
       const remoteVal = (remote as any)[key];
 
       if (localVal === remoteVal) {
-        // No conflict
+        // No conflict — use either value
         merged[key] = localVal;
+        // Pick the newer field timestamp if available
+        const lft = local.fieldTimestamps?.[key];
+        const rft = remote.fieldTimestamps?.[key];
+        mergedFieldTimestamps[key] = (lft && rft)
+          ? (new Date(lft).getTime() >= new Date(rft).getTime() ? lft : rft)
+          : (lft || rft || new Date().toISOString());
       } else {
-        if (localTime >= remoteTime) {
+        // Values differ — compare per-field timestamps
+        const localFieldTime = new Date(local.fieldTimestamps![key] || 0).getTime();
+        const remoteFieldTime = new Date(remote.fieldTimestamps![key] || 0).getTime();
+
+        if (localFieldTime >= remoteFieldTime) {
           merged[key] = localVal;
-          localWins.push(key as string);
+          localWins.push(key);
+          mergedFieldTimestamps[key] = local.fieldTimestamps![key] || new Date().toISOString();
         } else {
           merged[key] = remoteVal;
-          remoteWins.push(key as string);
+          remoteWins.push(key);
+          mergedFieldTimestamps[key] = remote.fieldTimestamps![key] || new Date().toISOString();
         }
       }
     });
 
+    merged.fieldTimestamps = mergedFieldTimestamps;
+
     return { merged, localWins, remoteWins, unresolved };
   }
 }
+

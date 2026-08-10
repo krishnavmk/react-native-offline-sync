@@ -1,3 +1,5 @@
+import { getLogger } from './Logger';
+
 export enum SyncPriority {
   AUTO_SYNC = 0,
   MANUAL_SYNC = 1,
@@ -57,7 +59,7 @@ export class SyncManager {
       try {
         await task.execute();
       } catch (error: any) {
-        console.log(`[SyncManager] Task failed: ${task.id}`, error.message || error);
+        getLogger().error(`[SyncManager] Task failed: ${task.id}`, error.message || error);
       } finally {
         this.isSyncing = false;
         this.currentPriority = null;

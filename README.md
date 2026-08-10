@@ -1,6 +1,6 @@
 # @krishnavm/react-native-offline-sync 📡
 
-> An **offline-first data synchronization library** for React Native & Expo. Automatically caches your data mutations when the device goes offline using any storage adapter and syncs them back to your server with field-level conflict resolution when the network is restored.
+> An **offline-first data synchronization library** for React Native & Expo. Automatically caches your data mutations when the device goes offline using any storage adapter and syncs them back to your server with configurable conflict resolution (Last-Write-Wins or per-field merge) when the network is restored.
 
 [![npm version](https://img.shields.io/npm/v/@krishnavm/react-native-offline-sync.svg)](https://www.npmjs.com/package/@krishnavm/react-native-offline-sync)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -13,9 +13,12 @@
 |---|---|
 | 🔄 **Backend Agnostic** | Provide your own `pushToRemote` and `pullFromRemote` callbacks. Use with REST, Supabase, Firebase, GraphQL, etc. |
 | 🚀 **Storage Agnostic** | Bring your own local storage (e.g. SQLite, MMKV, WatermelonDB). |
-| 🔀 **Conflict Resolution** | Field-level merge or Last-Write-Wins out of the box. |
+| 🔀 **Conflict Resolution** | Last-Write-Wins (default) or true per-field merge when `fieldTimestamps` are provided. Manual mode for custom UI resolution. |
 | 📡 **Network Lifecycle** | Uses `@react-native-community/netinfo` with reachability probing and AppState foreground/background awareness. |
-| 🚄 **Priority Queue** | Debounced auto-sync, critical manual sync, and exponential backoff for failed retries. |
+| 🚄 **Priority Queue** | Debounced auto-sync, critical manual sync, and exponential backoff with jitter for failed retries. |
+| 🔑 **Idempotency** | Auto-generated idempotency keys on each record to prevent duplicate writes during retries. |
+| 📄 **Paginated Pull** | Optional `pullFromRemotePaginated` to chunk large result sets and avoid OOM on low-end devices. |
+| 🔌 **Pluggable Logger** | Replace the default logger with your own (e.g. Sentry, Crashlytics) via `setLogger()`. |
 
 ---
 
@@ -114,17 +117,79 @@ export function SyncStatusWidget() {
 
 ## 🤝 Migrating from v1
 
-If you are migrating from v1, you can still use the legacy `useOfflineSync` hook, which wraps the new engine under the hood:
+> ⚠️ **Breaking change in v2**: The `useOfflineSync` hook is **deprecated** and will **throw** if `addMutation()` is called. It exists only as a migration placeholder.
+
+Migrate to the v2 `EntitySyncConfig` + `SyncEngine` pattern:
 
 ```tsx
-import { useOfflineSync } from '@krishnavm/react-native-offline-sync';
+// Before (v1) — NO LONGER WORKS
+// const { addMutation } = useOfflineSync(syncFn, { storage });
 
-const { addMutation } = useOfflineSync(async (mutations) => {
-  // your old sync logic
-}, { storage: myStorageAdapter });
+// After (v2)
+const todoConfig: EntitySyncConfig<Todo> = {
+  entityName: 'todos',
+  getPendingRecords: async () => localDb.getPendingTodos(),
+  // ... see Quick Start above
+};
+const engine = new SyncEngine([todoConfig]);
 ```
 
-However, we strongly recommend migrating to the v2 `EntitySyncConfig` pattern for full conflict resolution and retry support!
+---
+
+## 🔀 Conflict Resolution
+
+The default strategy is **Last-Write-Wins (LWW)** using the record's `updatedAt` timestamp.
+
+For **true per-field merge**, populate `fieldTimestamps` on your records:
+
+```ts
+const record: SyncableRecord = {
+  id: '1',
+  title: 'Updated title',
+  description: 'Original description',
+  updatedAt: '2024-06-01T00:00:00Z',
+  fieldTimestamps: {
+    title: '2024-06-01T00:00:00Z',
+    description: '2024-01-01T00:00:00Z',
+  },
+};
+```
+
+When both local and remote records have `fieldTimestamps`, conflicts are resolved per-field. Without `fieldTimestamps`, the `'field-level'` strategy degrades to record-level LWW.
+
+---
+
+## 🔄 Retry & Backoff
+
+Failed push attempts use **exponential backoff with jitter**. Configure via `retryConfig`:
+
+```ts
+const config: EntitySyncConfig<Todo> = {
+  // ...
+  retryConfig: {
+    maxRetries: 5,       // default: 5
+    baseDelayMs: 1000,   // default: 1s
+    maxDelayMs: 300000,  // default: 5 min
+  },
+};
+```
+
+---
+
+## 🔌 Custom Logger
+
+Replace the built-in logger with your own:
+
+```ts
+import { setLogger } from '@krishnavm/react-native-offline-sync';
+
+setLogger({
+  debug: (msg, ...args) => myLogger.debug(msg, ...args),
+  info: (msg, ...args) => myLogger.info(msg, ...args),
+  warn: (msg, ...args) => myLogger.warn(msg, ...args),
+  error: (msg, ...args) => myLogger.error(msg, ...args),
+});
+```
 
 ---
 

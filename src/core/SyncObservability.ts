@@ -1,3 +1,5 @@
+import { getLogger } from './Logger';
+
 export interface SyncObserver {
   onSyncComplete?: (recordCount: number, durationMs: number) => void;
   onSyncError?: (type: string, error: Error, context: Record<string, any>) => void;
@@ -18,7 +20,7 @@ class SyncObservability {
   }
 
   reportError(type: string, error: Error, context: Record<string, any> = {}) {
-    console.log(`[SyncError: ${type}]`, error.message || error);
+    getLogger().error(`[SyncObservability] ${type}:`, error.message || error);
     if (this.observer?.onSyncError) {
       this.observer.onSyncError(type, error, context);
     }
@@ -32,3 +34,4 @@ class SyncObservability {
 }
 
 export const syncObservability = new SyncObservability();
+

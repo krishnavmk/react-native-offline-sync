@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import { SyncEngine } from '../core/SyncEngine';
 import { StorageAdapter } from '../core/types';
 
@@ -12,15 +11,22 @@ export interface LegacySyncOptions {
 
 /**
  * v1 compatibility wrapper.
- * Under the hood, this sets up a minimal SyncEngine for a single generic "mutation" entity.
+ *
+ * **Deprecated**: This hook is not implemented in v2 and will throw if used.
+ * Migrate to the v2 `EntitySyncConfig` + `SyncEngine` pattern.
+ * See the README migration guide for details.
+ *
+ * @deprecated Use `SyncEngine` with `EntitySyncConfig` instead.
  */
-export function useOfflineSync(syncFn: LegacySyncFn, options: LegacySyncOptions) {
-  // Setup a legacy compatibility engine
-  // This is a stub showing how the old API would map to the new engine structure
-  
-  const addMutation = (type: string, payload: any) => {
-    // Legacy generic push
+export function useOfflineSync(_syncFn: LegacySyncFn, _options: LegacySyncOptions) {
+  const addMutation = (_type: string, _payload: any): never => {
+    throw new Error(
+      '[react-native-offline-sync] useOfflineSync.addMutation() is not implemented in v2. ' +
+      'This hook exists only as a migration placeholder. ' +
+      'Please migrate to EntitySyncConfig + SyncEngine. See README for the migration guide.'
+    );
   };
 
   return { addMutation };
 }
+

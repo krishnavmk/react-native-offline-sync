@@ -8,6 +8,7 @@ export interface SyncEngineOptions {
 
 export class SyncEngine {
   private services: Map<string, EntitySyncService<any>> = new Map();
+  private configs: Map<string, EntitySyncConfig<any>> = new Map();
   private storage?: StorageAdapter;
   private concurrency: number;
 
@@ -17,11 +18,20 @@ export class SyncEngine {
 
     entities.forEach(config => {
       this.services.set(config.entityName, new EntitySyncService(config));
+      this.configs.set(config.entityName, config);
     });
   }
 
   getService(entityName: string): EntitySyncService<any> | undefined {
     return this.services.get(entityName);
+  }
+
+  getEntityConfig(entityName: string): EntitySyncConfig<any> | undefined {
+    return this.configs.get(entityName);
+  }
+
+  getEntityNames(): string[] {
+    return Array.from(this.services.keys());
   }
 
   async getLastSyncTime(entityName: string): Promise<number> {
