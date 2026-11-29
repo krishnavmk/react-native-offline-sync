@@ -1,3 +1,5 @@
+import type { ConflictStrategy } from './ConflictResolver';
+
 export type SyncStatus = 'pending' | 'synced' | 'failed' | 'conflict';
 export type SyncMode = 'push-pull' | 'push-only' | 'pull-only';
 export type SyncReason = 'manual' | 'auto' | 'reconnect' | 'background' | 'record-write';
@@ -29,6 +31,11 @@ export interface SyncableRecord {
    * subsequent retries carry the same key. Backends can use this to deduplicate writes.
    */
   idempotency_key?: string | null;
+  /**
+   * Snapshot of the conflicting remote record stored during 'manual' conflict resolution
+   * so that UI hooks can compare local vs remote and apply remote if chosen.
+   */
+  conflict_data?: Record<string, any> | null;
 }
 
 export interface StorageAdapter {
@@ -50,18 +57,49 @@ export interface PaginatedPullResult<T> {
   records: T[];
   /** If present, indicates more pages are available. Pass to the next call. */
   nextCursor?: string;
+  /** Optional authoritative server timestamp (ISO string or epoch ms) for incremental pull checkpoints. */
+  serverTimestamp?: string | number;
+}
+
+export interface PullResult<T> {
+  records: T[];
+  /** Optional authoritative server timestamp (ISO string or epoch ms) for incremental pull checkpoints. */
+  serverTimestamp?: string | number;
+}
+
+export interface PushErrorDetail {
+  message?: string;
+  /** Optional HTTP status code (e.g. 401, 403, 409, 429, 500). */
+  status?: number;
+  /** Optional Retry-After delay in milliseconds (e.g. from 429 response header). */
+  retryAfterMs?: number;
+  /** If true (or 4xx other than 408/429), mark record 'failed' immediately without retrying. */
+  permanent?: boolean;
+}
+
+export interface PushResult {
+  success: string[];
+  failed: string[];
+  /** Optional per-record error metadata keyed by record ID. */
+  errors?: Record<string, PushErrorDetail>;
 }
 
 export interface EntitySyncConfig<T extends SyncableRecord> {
   entityName: string;
+  /** Conflict resolution strategy for this entity. Overrides SyncEngineOptions.conflictStrategy. */
+  conflictStrategy?: ConflictStrategy;
+  /** Maximum number of records sent in a single pushToRemote call. If omitted, pushes all eligible records at once. */
+  batchSize?: number;
   /** Fetch local records that need to be pushed (sync_status != 'synced') */
   getPendingRecords: (userId?: string) => Promise<T[]>;
+  /** Optional: query local records in 'failed' status for retryFailed(). */
+  getFailedRecords?: (userId?: string) => Promise<T[]>;
   /** Fetch a single local record by ID */
-  getLocalRecord: (id: string) => Promise<T | null>;
+  getLocalRecord: (id: string, userId?: string) => Promise<T | null>;
   /** Insert a record locally */
-  insertLocalRecord: (data: T) => Promise<any>;
+  insertLocalRecord: (data: T, userId?: string) => Promise<any>;
   /** Update a record locally */
-  updateLocalRecord: (id: string, data: Partial<T>) => Promise<any>;
+  updateLocalRecord: (id: string, data: Partial<T>, userId?: string) => Promise<any>;
   /** 
    * Push an array of records to your remote backend. 
    * Should return the IDs of successfully pushed and failed records.
@@ -72,13 +110,14 @@ export interface EntitySyncConfig<T extends SyncableRecord> {
    * Each record will have an `idempotency_key` set before pushing — use it
    * server-side for deduplication.
    */
-  pushToRemote: (records: T[]) => Promise<{ success: string[]; failed: string[] }>;
+  pushToRemote: (records: T[], userId?: string) => Promise<PushResult>;
   /** 
    * Pull changes from the remote backend that occurred after the given date.
+   * May return `T[]` or `{ records: T[], serverTimestamp?: string | number }`.
    * If your result set can be large, implement `pullFromRemotePaginated` instead
    * to avoid OOM on low-end devices.
    */
-  pullFromRemote: (since: Date, userId?: string) => Promise<T[]>;
+  pullFromRemote: (since: Date, userId?: string) => Promise<T[] | PullResult<T>>;
   /**
    * Optional paginated alternative to `pullFromRemote`.
    * When provided, the engine will loop through pages automatically.

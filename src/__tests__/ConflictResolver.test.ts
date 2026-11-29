@@ -194,4 +194,31 @@ describe('ConflictResolver', () => {
       expect(result.merged).toBe(local);
     });
   });
+
+  describe('Phase 2 edge cases (T-202)', () => {
+    it('should handle invalid updatedAt strings safely without NaN bias', () => {
+      const local = makeRecord({ updatedAt: 'not-a-date', title: 'Local' });
+      const remote = makeRecord({ updatedAt: '2024-01-01T00:00:00Z', title: 'Remote' });
+
+      const result = ConflictResolver.resolve(local, remote, 'last-write-wins');
+      expect(result.merged).toBe(remote);
+    });
+
+    it('should not overwrite defined remote fields with undefined local fields when local lacks fieldTimestamp', () => {
+      const local = makeRecord({
+        title: 'Local Title',
+        description: undefined as any,
+        fieldTimestamps: { title: '2024-06-01T00:00:00Z' },
+      });
+      const remote = makeRecord({
+        title: 'Remote Title',
+        description: 'Remote Desc',
+        fieldTimestamps: { title: '2024-01-01T00:00:00Z', description: '2024-02-01T00:00:00Z' },
+      });
+
+      const result = ConflictResolver.resolve(local, remote, 'field-level');
+      expect(result.merged.title).toBe('Local Title');
+      expect(result.merged.description).toBe('Remote Desc');
+    });
+  });
 });

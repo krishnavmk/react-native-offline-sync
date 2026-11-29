@@ -299,4 +299,117 @@ describe('EntitySyncService', () => {
       expect(config.pullFromRemote).not.toHaveBeenCalled();
     });
   });
+
+  describe('Phase 2 regression tests', () => {
+    it('T-201: should keep record pending if modified locally while pushToRemote is in flight', async () => {
+      const store = new Map<string, TestRecord>([
+        ['1', { id: '1', title: 'v1', updatedAt: '2024-01-01T00:00:00Z', sync_status: 'pending', retry_count: 0 }],
+      ]);
+
+      const config = createMockConfig({
+        getPendingRecords: jest.fn(async () => Array.from(store.values()).filter(r => r.sync_status === 'pending')),
+        getLocalRecord: jest.fn(async (id) => store.get(id) || null),
+        updateLocalRecord: jest.fn(async (id, data) => {
+          const cur = store.get(id);
+          if (cur) store.set(id, { ...cur, ...data });
+        }),
+        pushToRemote: jest.fn(async (recs) => {
+          // Simulate concurrent local edit while push is in flight
+          const cur = store.get('1')!;
+          store.set('1', { ...cur, title: 'v2', updatedAt: '2024-01-01T00:05:00Z', sync_status: 'pending' });
+          return { success: recs.map(r => r.id), failed: [] };
+        }),
+      });
+
+      const service = new EntitySyncService(config);
+      await service.pushPending();
+
+      expect(store.get('1')?.sync_status).toBe('pending');
+      expect(store.get('1')?.title).toBe('v2');
+    });
+
+    it('T-206: should abort on 401 without burning retries, honor 429 Retry-After, and fast-fail permanent 4xx', async () => {
+      const rec429: TestRecord = { id: '1', title: 'Rate limited', sync_status: 'pending', retry_count: 0 };
+      const rec400: TestRecord = { id: '2', title: 'Bad request', sync_status: 'pending', retry_count: 0 };
+      const store = new Map<string, TestRecord>([['1', rec429], ['2', rec400]]);
+
+      const config = createMockConfig({
+        getPendingRecords: jest.fn(async () => Array.from(store.values()).filter(r => r.sync_status === 'pending')),
+        getLocalRecord: jest.fn(async (id) => store.get(id) || null),
+        updateLocalRecord: jest.fn(async (id, data) => {
+          const cur = store.get(id);
+          if (cur) store.set(id, { ...cur, ...data });
+        }),
+        pushToRemote: jest.fn(async () => ({
+          success: [],
+          failed: ['1', '2'],
+          errors: {
+            '1': { status: 429, retryAfterMs: 60000, message: 'Too Many Requests' },
+            '2': { status: 400, message: 'Validation failed' },
+          },
+        })),
+      });
+
+      const service = new EntitySyncService(config);
+      await service.pushPending();
+
+      expect(store.get('1')?.sync_status).toBe('pending');
+      expect(new Date(store.get('1')!.next_retry_at!).getTime()).toBeGreaterThan(Date.now() + 50000);
+      expect(store.get('2')?.sync_status).toBe('failed');
+      expect(store.get('2')?.last_error).toBe('Validation failed');
+
+      // 401 auth error should throw without marking failed
+      const rec401: TestRecord = { id: '3', title: 'Auth expired', sync_status: 'pending', retry_count: 0 };
+      store.set('3', rec401);
+      (config.pushToRemote as jest.Mock).mockResolvedValueOnce({
+        success: [],
+        failed: ['3'],
+        errors: { '3': { status: 401, message: 'Unauthorized' } },
+      });
+      await expect(service.pushPending()).rejects.toThrow('Unauthorized');
+      expect(store.get('3')?.retry_count).toBe(0);
+    });
+
+    it('T-207: should chunk pushPending by batchSize and throw on duplicate pagination cursor', async () => {
+      const records: TestRecord[] = Array.from({ length: 5 }, (_, i) => ({
+        id: `rec-${i}`,
+        title: `Todo ${i}`,
+        sync_status: 'pending',
+        retry_count: 0,
+      }));
+      const config = createMockConfig({
+        batchSize: 2,
+        getPendingRecords: jest.fn(async () => records),
+        pullFromRemotePaginated: jest.fn()
+          .mockResolvedValueOnce({ records: [], nextCursor: 'c1' })
+          .mockResolvedValueOnce({ records: [], nextCursor: 'c1' }),
+      });
+
+      const service = new EntitySyncService(config);
+      await service.pushPending();
+      expect(config.pushToRemote).toHaveBeenCalledTimes(3); // 2 + 2 + 1
+
+      await expect(service.pullLatest(new Date(0))).rejects.toThrow('Duplicate pagination cursor');
+    });
+
+    it('T-208: should skip malformed remote records and strip prototype-pollution keys', async () => {
+      const inserted: any[] = [];
+      const config = createMockConfig({
+        getLocalRecord: jest.fn(async () => null),
+        insertLocalRecord: jest.fn(async (data) => { inserted.push(data); }),
+        pullFromRemote: jest.fn(async () => [
+          null as any,
+          { title: 'missing id' } as any,
+          Object.assign(JSON.parse('{"id":"ok-1","title":"Safe","__proto__":{"polluted":true}}')),
+        ]),
+      });
+
+      const service = new EntitySyncService(config);
+      await service.pullLatest(new Date(0));
+
+      expect(inserted).toHaveLength(1);
+      expect(inserted[0].id).toBe('ok-1');
+      expect(({} as any).polluted).toBeUndefined();
+    });
+  });
 });

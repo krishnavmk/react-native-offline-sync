@@ -46,7 +46,7 @@ export function useSyncConflicts(engine?: SyncEngine) {
             id: record.id,
             entityName,
             local: record,
-            remote: record, // Consumer should populate this via their own logic
+            remote: (record.conflict_data as SyncableRecord) || record,
           });
         }
       }
@@ -67,7 +67,8 @@ export function useSyncConflicts(engine?: SyncEngine) {
   const resolveConflict = useCallback(async (
     id: string,
     entityName: string,
-    resolution: 'keep-local' | 'keep-remote'
+    resolution: 'keep-local' | 'keep-remote',
+    userId?: string
   ) => {
     if (!engine) return;
 
@@ -80,25 +81,40 @@ export function useSyncConflicts(engine?: SyncEngine) {
     try {
       if (resolution === 'keep-local') {
         // Mark as pending so it gets pushed to remote on next sync
-        await config.updateLocalRecord(id, { sync_status: 'pending' } as any);
+        await config.updateLocalRecord(id, {
+          sync_status: 'pending',
+          conflict_data: null,
+        } as any, userId);
       } else {
-        // Mark as synced — the remote version is already in the local DB
-        // from the pull that created the conflict
-        await config.updateLocalRecord(id, { sync_status: 'synced' } as any);
+        // Apply the stored remote snapshot if available, otherwise fall back to local record
+        const conflict = conflicts.find(c => c.id === id && c.entityName === entityName);
+        const localRecord = conflict?.local ?? (await config.getLocalRecord(id, userId));
+        const remotePayload =
+          conflict && conflict.remote !== conflict.local
+            ? conflict.remote
+            : (localRecord?.conflict_data as SyncableRecord | undefined);
+
+        await config.updateLocalRecord(id, {
+          ...(remotePayload || {}),
+          sync_status: 'synced',
+          retry_count: 0,
+          last_error: null,
+          conflict_data: null,
+        } as any, userId);
       }
 
       setConflicts(prev => prev.filter(c => !(c.id === id && c.entityName === entityName)));
     } catch (e: any) {
       getLogger().error(`[useSyncConflicts] Failed to resolve conflict for "${id}":`, e.message);
     }
-  }, [engine]);
+  }, [engine, conflicts]);
 
   /**
    * Resolve all conflicts with the same resolution strategy.
    */
-  const resolveAll = useCallback(async (resolution: 'keep-local' | 'keep-remote') => {
+  const resolveAll = useCallback(async (resolution: 'keep-local' | 'keep-remote', userId?: string) => {
     for (const conflict of conflicts) {
-      await resolveConflict(conflict.id, conflict.entityName, resolution);
+      await resolveConflict(conflict.id, conflict.entityName, resolution, userId);
     }
   }, [conflicts, resolveConflict]);
 

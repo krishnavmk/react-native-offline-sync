@@ -90,6 +90,26 @@ describe('SyncManager', () => {
         execute: async () => { throw new Error('Task failed'); },
       })).resolves.not.toThrow();
     });
+
+    it('T-102: should cancel pending tasks when cancelPending() is called', async () => {
+      const firstFn = jest.fn(async () => {
+        await new Promise(resolve => setTimeout(resolve, 30));
+      });
+      const cancelledFn = jest.fn(async () => {});
+
+      const p1 = manager.enqueue({ id: 't1', priority: SyncPriority.MANUAL_SYNC, execute: firstFn });
+      const p2 = manager.enqueue({ id: 't2', priority: SyncPriority.MANUAL_SYNC, execute: cancelledFn });
+
+      // Let t1 start executing on the microtask queue, then cancel pending t2
+      await Promise.resolve();
+      manager.cancelPending();
+
+      await p1;
+      await p2;
+
+      expect(firstFn).toHaveBeenCalledTimes(1);
+      expect(cancelledFn).not.toHaveBeenCalled();
+    });
   });
 
   describe('getStatus', () => {
@@ -131,6 +151,45 @@ describe('SyncManager', () => {
     it('should export a singleton instance', () => {
       expect(syncManager).toBeDefined();
       expect(syncManager).toBeInstanceOf(SyncManager);
+    });
+  });
+
+  describe('Phase 2 priority & events (T-204)', () => {
+    it('should execute CRITICAL tasks ahead of queued AUTO_SYNC and MANUAL_SYNC tasks', async () => {
+      const order: string[] = [];
+
+      const p1 = manager.enqueue({
+        id: 'auto-1',
+        priority: SyncPriority.AUTO_SYNC,
+        execute: async () => { order.push('auto'); },
+      });
+      const p2 = manager.enqueue({
+        id: 'manual-1',
+        priority: SyncPriority.MANUAL_SYNC,
+        execute: async () => { order.push('manual'); },
+      });
+      const p3 = manager.enqueue({
+        id: 'critical-1',
+        priority: SyncPriority.CRITICAL,
+        execute: async () => { order.push('critical'); },
+      });
+
+      await Promise.all([p1, p2, p3]);
+      expect(order).toEqual(['critical', 'manual', 'auto']);
+    });
+
+    it('should emit status updates to subscribers without polling', async () => {
+      const events: boolean[] = [];
+      const unsub = manager.subscribe(status => events.push(status.isSyncing));
+
+      await manager.enqueue({
+        id: 'task-1',
+        priority: SyncPriority.MANUAL_SYNC,
+        execute: async () => {},
+      });
+      unsub();
+
+      expect(events).toEqual([true, false]);
     });
   });
 });

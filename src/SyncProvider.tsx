@@ -1,8 +1,7 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef } from 'react';
 import { SyncEngine } from './core/SyncEngine';
 import { NetworkObserver } from './core/NetworkObserver';
 import { SyncLifecycle } from './core/SyncLifecycle';
-import { SyncMediator } from './core/SyncMediator';
 import { syncManager, SyncPriority } from './core/SyncManager';
 
 interface SyncContextValue {
@@ -20,15 +19,21 @@ export interface SyncProviderProps {
 }
 
 export function SyncProvider({ engine, userId, children }: SyncProviderProps) {
+  const activeUserIdRef = useRef<string | undefined>(userId);
+  activeUserIdRef.current = userId;
+
   useEffect(() => {
+    const effectUserId = userId;
+
     const networkObserver = new NetworkObserver({
       onOnline: () => {
-        if (userId) {
+        if (effectUserId && activeUserIdRef.current === effectUserId) {
           syncManager.enqueue({
             id: `network_reconnect_${Date.now()}`,
             priority: SyncPriority.AUTO_SYNC,
             execute: async () => {
-              await engine.sync(userId, { reason: 'reconnect' } as any);
+              if (activeUserIdRef.current !== effectUserId) return;
+              await engine.sync(effectUserId, { reason: 'reconnect' });
             }
           });
         }
@@ -38,12 +43,13 @@ export function SyncProvider({ engine, userId, children }: SyncProviderProps) {
 
     const lifecycle = new SyncLifecycle({
       onForeground: () => {
-        if (userId) {
+        if (effectUserId && activeUserIdRef.current === effectUserId) {
           syncManager.enqueue({
             id: `app_foreground_${Date.now()}`,
             priority: SyncPriority.AUTO_SYNC,
             execute: async () => {
-              await engine.sync(userId, { reason: 'background' } as any);
+              if (activeUserIdRef.current !== effectUserId) return;
+              await engine.sync(effectUserId, { reason: 'background' });
             }
           });
         }
@@ -55,18 +61,21 @@ export function SyncProvider({ engine, userId, children }: SyncProviderProps) {
     lifecycle.start();
 
     return () => {
+      syncManager.cancelPending();
       networkObserver.stop();
       lifecycle.stop();
     };
   }, [engine, userId]);
 
   const triggerSync = (reason: string) => {
-    if (userId) {
+    const currentUserId = activeUserIdRef.current;
+    if (currentUserId) {
       syncManager.enqueue({
         id: `manual_trigger_${Date.now()}`,
         priority: SyncPriority.MANUAL_SYNC,
         execute: async () => {
-          await engine.sync(userId, { reason } as any);
+          if (activeUserIdRef.current !== currentUserId) return;
+          await engine.sync(currentUserId, { reason });
         }
       });
     }
