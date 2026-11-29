@@ -1,6 +1,6 @@
 {
   "name": "@krishnavm/react-native-offline-sync",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "description": "An offline-first data synchronization library for React Native & Expo.",
   "publishConfig": {
     "access": "public"

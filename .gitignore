@@ -1,5 +1,6 @@
 node_modules/
 lib/
+coverage/
 .expo/
 *.log
 .DS_Store
