@@ -11,6 +11,12 @@ export interface ConflictResult<T> {
 }
 
 export class ConflictResolver {
+  private static parseTimestamp(ts?: string): number {
+    if (!ts) return 0;
+    const ms = new Date(ts).getTime();
+    return Number.isFinite(ms) ? ms : 0;
+  }
+
   /**
    * Resolves a conflict between a local record and a remote record.
    *
@@ -29,8 +35,8 @@ export class ConflictResolver {
       return { merged: local, localWins: [], remoteWins: [], unresolved: Object.keys(local) };
     }
 
-    const localTime = new Date(local.updatedAt || 0).getTime();
-    const remoteTime = new Date(remote.updatedAt || 0).getTime();
+    const localTime = ConflictResolver.parseTimestamp(local.updatedAt);
+    const remoteTime = ConflictResolver.parseTimestamp(remote.updatedAt);
 
     if (strategy === 'last-write-wins') {
       if (localTime >= remoteTime) {
@@ -68,8 +74,8 @@ export class ConflictResolver {
 
     // Sync metadata fields that should not be field-level compared
     const metaFields = new Set([
-      'id', 'sync_status', 'retry_count', 'last_error',
-      'fieldTimestamps', 'next_retry_at', 'idempotency_key',
+      'id', 'createdAt', 'updatedAt', 'sync_status', 'retry_count', 'last_error',
+      'fieldTimestamps', 'next_retry_at', 'idempotency_key', 'conflict_data',
     ]);
 
     const keys = new Set([...Object.keys(local), ...Object.keys(remote)]);
@@ -83,16 +89,31 @@ export class ConflictResolver {
       if (localVal === remoteVal) {
         // No conflict — use either value
         merged[key] = localVal;
-        // Pick the newer field timestamp if available
         const lft = local.fieldTimestamps?.[key];
         const rft = remote.fieldTimestamps?.[key];
+        const lftMs = ConflictResolver.parseTimestamp(lft);
+        const rftMs = ConflictResolver.parseTimestamp(rft);
         mergedFieldTimestamps[key] = (lft && rft)
-          ? (new Date(lft).getTime() >= new Date(rft).getTime() ? lft : rft)
+          ? (lftMs >= rftMs ? lft : rft)
           : (lft || rft || new Date().toISOString());
+      } else if (localVal === undefined && remoteVal !== undefined && !local.fieldTimestamps?.[key]) {
+        // Field only exists on remote and local has no explicit timestamp for it
+        merged[key] = remoteVal;
+        remoteWins.push(key);
+        if (remote.fieldTimestamps?.[key]) {
+          mergedFieldTimestamps[key] = remote.fieldTimestamps[key];
+        }
+      } else if (remoteVal === undefined && localVal !== undefined && !remote.fieldTimestamps?.[key]) {
+        // Field only exists on local and remote has no explicit timestamp for it
+        merged[key] = localVal;
+        localWins.push(key);
+        if (local.fieldTimestamps?.[key]) {
+          mergedFieldTimestamps[key] = local.fieldTimestamps[key];
+        }
       } else {
         // Values differ — compare per-field timestamps
-        const localFieldTime = new Date(local.fieldTimestamps![key] || 0).getTime();
-        const remoteFieldTime = new Date(remote.fieldTimestamps![key] || 0).getTime();
+        const localFieldTime = ConflictResolver.parseTimestamp(local.fieldTimestamps![key]);
+        const remoteFieldTime = ConflictResolver.parseTimestamp(remote.fieldTimestamps![key]);
 
         if (localFieldTime >= remoteFieldTime) {
           merged[key] = localVal;
@@ -106,6 +127,9 @@ export class ConflictResolver {
       }
     });
 
+    merged.updatedAt = localTime >= remoteTime
+      ? (local.updatedAt || remote.updatedAt)
+      : (remote.updatedAt || local.updatedAt);
     merged.fieldTimestamps = mergedFieldTimestamps;
 
     return { merged, localWins, remoteWins, unresolved };
