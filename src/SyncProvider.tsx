@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useRef } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef } from 'react';
 import { SyncEngine } from './core/SyncEngine';
 import { NetworkObserver } from './core/NetworkObserver';
 import { SyncLifecycle } from './core/SyncLifecycle';
@@ -15,10 +15,12 @@ export const SyncContext = createContext<SyncContextValue | null>(null);
 export interface SyncProviderProps {
   engine: SyncEngine;
   userId?: string;
+  /** Optional URL used by NetworkObserver to verify internet reachability (HEAD request). */
+  pingUrl?: string;
   children: React.ReactNode;
 }
 
-export function SyncProvider({ engine, userId, children }: SyncProviderProps) {
+export function SyncProvider({ engine, userId, pingUrl, children }: SyncProviderProps) {
   const activeUserIdRef = useRef<string | undefined>(userId);
   activeUserIdRef.current = userId;
 
@@ -26,6 +28,7 @@ export function SyncProvider({ engine, userId, children }: SyncProviderProps) {
     const effectUserId = userId;
 
     const networkObserver = new NetworkObserver({
+      pingUrl,
       onOnline: () => {
         if (effectUserId && activeUserIdRef.current === effectUserId) {
           syncManager.enqueue({
@@ -65,9 +68,9 @@ export function SyncProvider({ engine, userId, children }: SyncProviderProps) {
       networkObserver.stop();
       lifecycle.stop();
     };
-  }, [engine, userId]);
+  }, [engine, userId, pingUrl]);
 
-  const triggerSync = (reason: string) => {
+  const triggerSync = useCallback((reason: string) => {
     const currentUserId = activeUserIdRef.current;
     if (currentUserId) {
       syncManager.enqueue({
@@ -79,10 +82,15 @@ export function SyncProvider({ engine, userId, children }: SyncProviderProps) {
         }
       });
     }
-  };
+  }, [engine]);
+
+  const contextValue = useMemo(
+    () => ({ engine, userId, triggerSync }),
+    [engine, userId, triggerSync]
+  );
 
   return (
-    <SyncContext.Provider value={{ engine, userId, triggerSync }}>
+    <SyncContext.Provider value={contextValue}>
       {children}
     </SyncContext.Provider>
   );
