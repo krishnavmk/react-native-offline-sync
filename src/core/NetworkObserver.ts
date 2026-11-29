@@ -12,6 +12,8 @@ export class NetworkObserver {
   private unsubscribeNetInfo?: NetInfoSubscription;
   private options: NetworkObserverOptions;
   private debounceTimer: any = null;
+  private handleWebOnline = () => this.handleStateChange(true);
+  private handleWebOffline = () => this.handleStateChange(false);
 
   constructor(options: NetworkObserverOptions) {
     this.options = options;
@@ -42,13 +44,15 @@ export class NetworkObserver {
     });
 
     // Check initial state
-    NetInfo.fetch().then(state => {
-      this.handleStateChange(!!state.isConnected && !!state.isInternetReachable);
-    });
+    NetInfo.fetch()
+      .then(state => {
+        this.handleStateChange(!!state.isConnected && !!state.isInternetReachable);
+      })
+      .catch(() => {});
 
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      window.addEventListener('online', () => this.handleStateChange(true));
-      window.addEventListener('offline', () => this.handleStateChange(false));
+      window.addEventListener('online', this.handleWebOnline);
+      window.addEventListener('offline', this.handleWebOffline);
     }
   }
 
@@ -74,12 +78,17 @@ export class NetworkObserver {
   }
 
   stop() {
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
     if (this.unsubscribeNetInfo) {
       this.unsubscribeNetInfo();
+      this.unsubscribeNetInfo = undefined;
     }
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      window.removeEventListener('online', () => this.handleStateChange(true));
-      window.removeEventListener('offline', () => this.handleStateChange(false));
+      window.removeEventListener('online', this.handleWebOnline);
+      window.removeEventListener('offline', this.handleWebOffline);
     }
   }
 

@@ -17,6 +17,7 @@ jest.mock('react', () => {
       return [state, setState];
     },
     useCallback: (fn: any) => fn,
+    useMemo: (fn: any) => fn(),
     useRef: (init: any) => ({ current: init }),
     useEffect: (effect: () => void | (() => void)) => {
       const cleanup = effect();
@@ -28,6 +29,7 @@ jest.mock('react', () => {
 import { useIsConnected } from '../hooks/useIsConnected';
 import { useSyncStatus } from '../hooks/useSyncStatus';
 import { useSyncConflicts } from '../hooks/useSyncConflicts';
+import { useSyncQueue } from '../hooks/useSyncQueue';
 import { useOfflineSync } from '../compat/useOfflineSync';
 import { SyncProvider, useSyncEngine } from '../SyncProvider';
 import { SyncEngine } from '../core/SyncEngine';
@@ -106,5 +108,27 @@ describe('Hooks, Compat, and SyncProvider', () => {
     expect(ctx.engine).toBe(engine);
     expect(ctx.userId).toBe('user-1');
     expect(typeof ctx.triggerSync).toBe('function');
+  });
+
+  it('T-402: useSyncQueue should query pending records across entities', async () => {
+    const engine = new SyncEngine([
+      {
+        entityName: 'todos',
+        getPendingRecords: async () => [
+          { id: 'p1', sync_status: 'pending' },
+          { id: 'p2', sync_status: 'pending' },
+        ],
+        getLocalRecord: async () => null,
+        insertLocalRecord: async () => {},
+        updateLocalRecord: async () => {},
+        pushToRemote: async () => ({ success: [], failed: [] }),
+        pullFromRemote: async () => [],
+      },
+    ]);
+
+    const hook = useSyncQueue(engine, 'user-1');
+    await hook.refreshQueue();
+    expect(typeof hook.queueLength).toBe('number');
+    expect(Array.isArray(hook.pendingIds)).toBe(true);
   });
 });
