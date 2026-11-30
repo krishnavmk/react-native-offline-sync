@@ -168,6 +168,13 @@ await syncEngine.retryFailed(userId);
 
 ---
 
+## 🤝 Support & Consulting
+
+- **Community:** Open a [GitHub Issue](https://github.com/krishnavmk/react-native-offline-sync/issues) for bugs or questions.
+- **Commercial Support:** Need custom storage adapters (SQLite/SQLCipher/WatermelonDB), backend integration (REST/Supabase/NestJS/FastAPI), or an offline-first architecture review? See [SUPPORT.md](SUPPORT.md).
+
+---
+
 ## 📄 License
 
 MIT © Krishna
