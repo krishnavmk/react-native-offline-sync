@@ -18,8 +18,10 @@ import {
   SyncEngine,
   useIsConnected,
   useSyncStatus,
+  useSyncQueue,
   useSyncEngine,
   useSyncConflicts,
+  syncRegistry,
   setLogger,
   setLogLevel,
 } from '@krishnavm/react-native-offline-sync';
@@ -89,7 +91,7 @@ const api = {
       startIdx + pageSize < allRecords.length ? String(startIdx + pageSize) : undefined;
 
     addLog('INFO', `📄 Pull page: cursor=${cursor || '0'}, got ${page.length} records`);
-    return { records: page, nextCursor };
+    return { records: page, nextCursor, serverTimestamp: new Date().toISOString() };
   },
 };
 
@@ -223,8 +225,7 @@ function MainApp() {
 
   useEffect(() => {
     loadRecords();
-    const interval = setInterval(loadRecords, 500);
-    return () => clearInterval(interval);
+    return syncRegistry.registerInvalidator('records', loadRecords);
   }, [loadRecords]);
 
   const isConnected = useIsConnected();
@@ -234,6 +235,7 @@ function MainApp() {
   }, [isConnected]);
 
   const { isSyncing } = useSyncStatus();
+  const { queueLength } = useSyncQueue();
   const { triggerSync } = useSyncEngine();
 
   const handleAddRecord = async () => {
@@ -285,7 +287,7 @@ function MainApp() {
   };
 
   const visibleRecords = records.filter((t) => !t.isDeleted);
-  const pendingCount = records.filter((t) => t.sync_status === 'pending').length;
+  const pendingCount = queueLength || records.filter((t) => t.sync_status === 'pending').length;
 
   return (
     <SafeAreaView style={styles.container}>

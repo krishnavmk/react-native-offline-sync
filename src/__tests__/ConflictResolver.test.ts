@@ -220,5 +220,21 @@ describe('ConflictResolver', () => {
       expect(result.merged.title).toBe('Local Title');
       expect(result.merged.description).toBe('Remote Desc');
     });
+
+    it('should preserve local-only defined field when remote field is undefined without fieldTimestamp', () => {
+      const local = makeRecord({
+        title: 'Local Title',
+        description: 'Local Only',
+        fieldTimestamps: { title: '2024-06-01T00:00:00Z', description: '2024-02-01T00:00:00Z' },
+      });
+      const remote = makeRecord({
+        title: 'Remote Title',
+        description: undefined as any,
+        fieldTimestamps: { title: '2024-01-01T00:00:00Z' },
+      });
+
+      const result = ConflictResolver.resolve(local, remote, 'field-level');
+      expect(result.merged.description).toBe('Local Only');
+    });
   });
 });

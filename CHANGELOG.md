@@ -2,6 +2,17 @@
 
 All notable changes to `@krishnavm/react-native-offline-sync` are documented in this file.
 
+## [2.1.1] - 2026-11-30
+
+### Added
+- Headless `./core` subpath export (`@krishnavm/react-native-offline-sync/core`) for Node, SSR, and worker environments without `react-native`.
+- Optional `local_version` monotonic counter on `SyncableRecord` for same-millisecond mid-push concurrency detection.
+- `docs/TROUBLESHOOTING.md` and `SUPPORT.md`.
+- Unit tests for `SyncMediator` and `local_version` concurrency guard.
+
+### Changed
+- Updated `example/App.js` to use `syncRegistry.registerInvalidator`, `useSyncQueue`, and `serverTimestamp`.
+
 ## [2.1.0] - 2026-11-29
 
 ### Fixed

@@ -36,6 +36,12 @@ export interface SyncableRecord {
    * so that UI hooks can compare local vs remote and apply remote if chosen.
    */
   conflict_data?: Record<string, any> | null;
+  /**
+   * Optional monotonic local edit counter. When incremented on local mutations,
+   * the sync engine uses it alongside `updatedAt` to detect concurrent edits made
+   * while a push is in flight (even within the same millisecond).
+   */
+  local_version?: number;
 }
 
 export interface StorageAdapter {
