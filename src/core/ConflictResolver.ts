@@ -75,7 +75,7 @@ export class ConflictResolver {
     // Sync metadata fields that should not be field-level compared
     const metaFields = new Set([
       'id', 'createdAt', 'updatedAt', 'sync_status', 'retry_count', 'last_error',
-      'fieldTimestamps', 'next_retry_at', 'idempotency_key', 'conflict_data',
+      'fieldTimestamps', 'next_retry_at', 'idempotency_key', 'conflict_data', 'local_version',
     ]);
 
     const keys = new Set([...Object.keys(local), ...Object.keys(remote)]);

@@ -1,6 +1,6 @@
 {
   "name": "@krishnavm/react-native-offline-sync",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "An offline-first data synchronization library for React Native & Expo.",
   "publishConfig": {
     "access": "public"
@@ -16,6 +16,11 @@
       "types": "./lib/index.d.ts",
       "require": "./lib/index.js",
       "default": "./lib/index.js"
+    },
+    "./core": {
+      "types": "./lib/core/index.d.ts",
+      "require": "./lib/core/index.js",
+      "default": "./lib/core/index.js"
     }
   },
   "source": "src/index.ts",

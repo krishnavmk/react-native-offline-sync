@@ -328,6 +328,33 @@ describe('EntitySyncService', () => {
       expect(store.get('1')?.title).toBe('v2');
     });
 
+    it('R-002: should keep record pending if local_version increments mid-push even with identical updatedAt', async () => {
+      const sameTs = '2024-01-01T00:00:00.000Z';
+      const store = new Map<string, TestRecord>([
+        ['1', { id: '1', title: 'v1', updatedAt: sameTs, local_version: 1, sync_status: 'pending', retry_count: 0 }],
+      ]);
+
+      const config = createMockConfig({
+        getPendingRecords: jest.fn(async () => Array.from(store.values()).filter(r => r.sync_status === 'pending')),
+        getLocalRecord: jest.fn(async (id) => store.get(id) || null),
+        updateLocalRecord: jest.fn(async (id, data) => {
+          const cur = store.get(id);
+          if (cur) store.set(id, { ...cur, ...data });
+        }),
+        pushToRemote: jest.fn(async (recs) => {
+          const cur = store.get('1')!;
+          store.set('1', { ...cur, title: 'v2', updatedAt: sameTs, local_version: 2, sync_status: 'pending' });
+          return { success: recs.map(r => r.id), failed: [] };
+        }),
+      });
+
+      const service = new EntitySyncService(config);
+      await service.pushPending();
+
+      expect(store.get('1')?.sync_status).toBe('pending');
+      expect(store.get('1')?.local_version).toBe(2);
+    });
+
     it('T-206: should abort on 401 without burning retries, honor 429 Retry-After, and fast-fail permanent 4xx', async () => {
       const rec429: TestRecord = { id: '1', title: 'Rate limited', sync_status: 'pending', retry_count: 0 };
       const rec400: TestRecord = { id: '2', title: 'Bad request', sync_status: 'pending', retry_count: 0 };

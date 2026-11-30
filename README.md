@@ -140,6 +140,7 @@ export function SyncStatusWidget() {
 
 - [Storage Adapter Recipes](docs/STORAGE_ADAPTERS.md) — Expo SQLite, MMKV, AsyncStorage, and encryption responsibilities.
 - [Backend Integration Guides](docs/BACKEND_GUIDES.md) — REST, Supabase, Firebase Firestore, and server requirements.
+- [Troubleshooting Guide](docs/TROUBLESHOOTING.md) — Expo Dev Builds, clock skew, `401` refresh, and `./core` headless imports.
 
 ---
 

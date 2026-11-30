@@ -3,6 +3,7 @@ import { syncRegistry } from '../core/SyncInvalidationRegistry';
 import { setLogger, setLogLevel, getLogger, SyncLogger } from '../core/Logger';
 import { NetworkObserver } from '../core/NetworkObserver';
 import { SyncLifecycle } from '../core/SyncLifecycle';
+import { SyncMediator } from '../core/SyncMediator';
 import NetInfo from '@react-native-community/netinfo';
 import { AppState } from 'react-native';
 
@@ -139,6 +140,51 @@ describe('Core Subsystems', () => {
 
       lifecycle.stop();
       expect(removeMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('SyncMediator', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('should coordinate auth login/logout, manual triggers, and destroy cleanup', () => {
+      let authCb: ((uid: string | null) => void) | undefined;
+      const unsub = jest.fn();
+      const onSyncNeeded = jest.fn();
+      const onSyncStop = jest.fn();
+
+      const mediator = new SyncMediator({
+        onSyncNeeded,
+        onSyncStop,
+        subscribeAuth: (cb) => {
+          authCb = cb;
+          return unsub;
+        },
+      });
+
+      mediator.init();
+      mediator.init(); // idempotent
+
+      authCb?.('user-1');
+      jest.advanceTimersByTime(0);
+      expect(onSyncNeeded).toHaveBeenCalledWith('user-1', 'manual');
+
+      mediator.triggerSync('auto');
+      expect(onSyncNeeded).toHaveBeenCalledWith('user-1', 'auto');
+
+      authCb?.(null);
+      expect(onSyncStop).toHaveBeenCalledTimes(1);
+
+      mediator.stopSync();
+      expect(onSyncStop).toHaveBeenCalledTimes(2);
+
+      mediator.destroy();
+      expect(unsub).toHaveBeenCalledTimes(1);
     });
   });
 });

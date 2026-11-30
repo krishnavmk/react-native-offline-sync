@@ -168,9 +168,13 @@ export class EntitySyncService<T extends SyncableRecord> {
 
     for (let i = 0; i < eligibleRecords.length; i += batchSize) {
       const batch = eligibleRecords.slice(i, i + batchSize);
-      const snapshots = new Map<string, { updatedAt?: string; idempotency_key?: string | null }>();
+      const snapshots = new Map<string, { updatedAt?: string; idempotency_key?: string | null; local_version?: number }>();
       for (const r of batch) {
-        snapshots.set(r.id, { updatedAt: r.updatedAt, idempotency_key: r.idempotency_key });
+        snapshots.set(r.id, {
+          updatedAt: r.updatedAt,
+          idempotency_key: r.idempotency_key,
+          local_version: r.local_version,
+        });
       }
 
       try {
@@ -180,7 +184,12 @@ export class EntitySyncService<T extends SyncableRecord> {
         for (const id of result.success) {
           const snap = snapshots.get(id);
           const currentLocal = await this.callGetLocalRecord(id, userId);
-          if (currentLocal && snap && currentLocal.updatedAt !== snap.updatedAt) {
+          if (
+            currentLocal &&
+            snap &&
+            (currentLocal.updatedAt !== snap.updatedAt ||
+              currentLocal.local_version !== snap.local_version)
+          ) {
             logger.debug(
               `[EntitySyncService] Record "${id}" was modified locally during push; keeping 'pending'.`
             );
